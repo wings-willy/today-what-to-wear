@@ -1,12 +1,15 @@
 // ── 옷장 ─────────────────────────────────────────────
-export type Category = 'top' | 'bottom' | 'outer' | 'shoes' | 'accessory';
+/** dress(원피스)는 상의+하의 칸을 한 번에 채운다. legwear는 스타킹·레깅스 */
+export type Category = 'top' | 'bottom' | 'dress' | 'outer' | 'legwear' | 'shoes' | 'accessory';
 
-export const CATEGORIES: Category[] = ['top', 'bottom', 'outer', 'shoes', 'accessory'];
+export const CATEGORIES: Category[] = ['top', 'bottom', 'dress', 'outer', 'legwear', 'shoes', 'accessory'];
 
 export const CATEGORY_LABELS: Record<Category, string> = {
   top: '상의',
   bottom: '하의',
+  dress: '원피스',
   outer: '아우터',
+  legwear: '스타킹·레깅스',
   shoes: '신발',
   accessory: '악세사리',
 };
@@ -14,10 +17,23 @@ export const CATEGORY_LABELS: Record<Category, string> = {
 export const CATEGORY_EMOJI: Record<Category, string> = {
   top: '👕',
   bottom: '👖',
+  dress: '👗',
   outer: '🧥',
+  legwear: '🧦',
   shoes: '👟',
   accessory: '🧢',
 };
+
+export type SkirtLength = 'mini' | 'knee' | 'long';
+export type SkirtFit = 'a' | 'h' | 'pleats';
+
+export const SKIRT_LENGTH_LABELS: Record<SkirtLength, string> = { mini: '미니', knee: '무릎(미디)', long: '롱' };
+export const SKIRT_FIT_LABELS: Record<SkirtFit, string> = { a: 'A라인', h: 'H라인', pleats: '플리츠' };
+
+export interface SkirtSpec {
+  length: SkirtLength;
+  fit: SkirtFit;
+}
 
 export type ColorName =
   | 'black' | 'white' | 'gray' | 'navy' | 'beige' | 'brown' | 'denim' | 'khaki'
@@ -36,6 +52,8 @@ export interface ClothingItem {
   /** 격식 1: 매우 편함 ~ 5: 매우 포멀 */
   formality: Level;
   waterproof: boolean;
+  /** 하의면 치마, 원피스면 치마 부분의 길이·라인 (하의에 없으면 바지) */
+  skirt?: SkirtSpec;
   /** 리사이즈된 JPEG data URL (브라우저 안에만 저장) */
   photo?: string;
   wearCount: number;

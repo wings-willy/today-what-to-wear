@@ -85,13 +85,39 @@ interface Ctx {
   today: string;
 }
 
-/** 옷 한 벌 단독 점수 (조합 전에 후보를 줄이는 데 사용) */
+/** 치마 길이별로 다리를 덮는 정도 (바지는 두께 그대로) */
+const SKIRT_LEG_CAP = { mini: 0.5, knee: 1, long: 2 } as const;
+
+/** 다리 보온 = 하의(바지 두께 / 치마·원피스는 길이만큼) + 스타킹·레깅스 */
+export function legWarmth(lower: ClothingItem, legwear?: ClothingItem): number {
+  const skirt = lower.category === 'dress' ? (lower.skirt ?? { length: 'knee', fit: 'a' }) : lower.skirt;
+  const base = skirt ? Math.min(lower.warmth, SKIRT_LEG_CAP[skirt.length]) : lower.warmth;
+  return Math.min(5, base + (legwear?.warmth ?? 0));
+}
+
+/** 다리가 드러나 스타킹·레깅스를 함께 신을 수 있는 하의인가 */
+export function showsLegs(lower: ClothingItem): boolean {
+  return lower.category === 'dress' || (lower.category === 'bottom' && lower.skirt !== undefined);
+}
+
+/** 맞춰야 할 다리 보온 범위. 추운 날(9°C 이하) 치마·원피스는 다리가 드러나 한 단계 더 따뜻하게 */
+export function legTarget(lower: ClothingItem, band: TempBand): Range {
+  const [lo, hi] = band.bottom;
+  return showsLegs(lower) && lo >= 3 ? [Math.min(5, lo + 1), Math.min(5, hi + 1)] : [lo, hi];
+}
+
+function legScore(lower: ClothingItem, legwear: ClothingItem | undefined, c: Ctx): number {
+  return -1.5 * rangeDistance(legWarmth(lower, legwear), legTarget(lower, c.band)) - (legwear ? 0.5 : 0);
+}
+
+/** 옷 한 벌 단독 점수 (조합 전에 후보를 줄이는 데 사용). 다리 보온은 조합에서 따로 본다 */
 function itemScore(it: ClothingItem, c: Ctx): number {
   let s = 0;
-  if (it.category === 'top') s -= 2 * rangeDistance(it.warmth, c.band.top);
-  if (it.category === 'bottom') s -= 1.5 * rangeDistance(it.warmth, c.band.bottom);
+  if (it.category === 'top' || it.category === 'dress') s -= 2 * rangeDistance(it.warmth, c.band.top);
   if (it.category === 'outer') s -= 2 * rangeDistance(it.warmth, c.band.outerWarmth);
-  if (it.category !== 'accessory') s -= 1.5 * Math.abs(it.formality - c.formality);
+  // 원피스는 상의+하의 두 벌 몫이라 격식 차이를 두 배로 본다
+  const fw = it.category === 'dress' ? 3 : 1.5;
+  if (it.category !== 'accessory' && it.category !== 'legwear') s -= fw * Math.abs(it.formality - c.formality);
   if (c.wet && it.waterproof && it.category === 'outer') s += 3;
   if (c.wet && it.waterproof && it.category === 'shoes') s += 2;
   if (it.lastWornAt && daysBetween(it.lastWornAt, c.today) <= 1) s -= 2;
@@ -99,15 +125,22 @@ function itemScore(it: ClothingItem, c: Ctx): number {
   return s;
 }
 
-function topCandidates(items: ClothingItem[], cat: Category, c: Ctx, n = 6): ClothingItem[] {
+function topCandidates(items: ClothingItem[], cat: Category, c: Ctx, n = 6, legwears: ClothingItem[] = []): ClothingItem[] {
+  const key = (it: ClothingItem) => {
+    if (it.category !== 'bottom' && it.category !== 'dress') return itemScore(it, c);
+    const opts = showsLegs(it) ? [undefined, ...legwears] : [undefined];
+    return itemScore(it, c) + Math.max(...opts.map((l) => legScore(it, l, c)));
+  };
   return items
     .filter((i) => i.category === cat)
-    .sort((a, b) => itemScore(b, c) - itemScore(a, c))
+    .sort((a, b) => key(b) - key(a))
     .slice(0, n);
 }
 
 function outfitScore(parts: ClothingItem[], c: Ctx, hasOuterOption: boolean): number {
   let s = parts.reduce((sum, it) => sum + itemScore(it, c), 0);
+  const lower = parts.find((p) => p.category === 'bottom' || p.category === 'dress');
+  if (lower) s += legScore(lower, parts.find((p) => p.category === 'legwear'), c);
   s += 1.2 * harmonyScore(parts.map((p) => p.color));
   const hasOuter = parts.some((p) => p.category === 'outer');
   if (c.band.outer === 'none' && hasOuter) s -= 6;
@@ -124,6 +157,11 @@ function buildReasons(parts: ClothingItem[], c: Ctx, w: Weather, t: number, s: S
     reasons.push(`${labels} 일정에 맞춰 격식 ${c.formality}단계(1~5)에 가까운 옷으로 골랐어요.`);
   }
   reasons.push(describeHarmony(parts.map((p) => p.color)));
+  const lower = parts.find((p) => p.category === 'bottom' || p.category === 'dress');
+  const legwear = parts.find((p) => p.category === 'legwear');
+  if (lower && legwear) {
+    reasons.push(`${lower.name} 아래로 다리가 드러나서 ${legwear.name}을(를) 함께 골랐어요.`);
+  }
   const waterproof = parts.filter((p) => p.waterproof);
   if (c.wet && waterproof.length > 0) {
     reasons.push(`비·눈 소식이 있어 방수되는 ${waterproof.map((p) => p.name).join(', ')}을(를) 넣었어요.`);
@@ -159,26 +197,36 @@ export function recommend({ items, weather, situation, profile, today }: Recomme
   const tips = buildTips(weather, t, situation);
 
   const has = (cat: Category) => items.some((i) => i.category === cat);
-  const missing: Category[] = (['top', 'bottom'] as const).filter((cat) => !has(cat));
+  const separates = has('top') && has('bottom');
+  const missing: Category[] = has('dress') ? [] : (['top', 'bottom'] as const).filter((cat) => !has(cat));
   if (band.outer === 'required' && !has('outer')) missing.push('outer');
-  if (!has('top') || !has('bottom')) {
+  if (!separates && !has('dress')) {
     return { outfits: [], missing, tips, effectiveTemp: t };
   }
 
-  const tops = topCandidates(items, 'top', c);
-  const bottoms = topCandidates(items, 'bottom', c);
+  const legwears = topCandidates(items, 'legwear', c, 4);
+  const tops = separates ? topCandidates(items, 'top', c) : [];
+  const bottoms = separates ? topCandidates(items, 'bottom', c, 6, legwears) : [];
+  const dresses = topCandidates(items, 'dress', c, 6, legwears);
   const outers = topCandidates(items, 'outer', c);
   const shoes = topCandidates(items, 'shoes', c, 4);
   const outerOptions: Array<ClothingItem | undefined> =
     band.outer === 'none' || outers.length === 0 ? [undefined, ...outers] : band.outer === 'optional' ? [undefined, ...outers] : outers;
   const shoeOptions: Array<ClothingItem | undefined> = shoes.length > 0 ? shoes : [undefined];
 
+  // 몸통·다리 조합: 상의+하의, 또는 원피스 한 벌
+  const cores: ClothingItem[][] = [
+    ...tops.flatMap((top) => bottoms.map((bottom) => [top, bottom])),
+    ...dresses.map((d) => [d]),
+  ];
   const combos: Array<{ parts: ClothingItem[]; score: number }> = [];
-  for (const top of tops) {
-    for (const bottom of bottoms) {
+  for (const core of cores) {
+    const lower = core[core.length - 1]!;
+    const legOptions: Array<ClothingItem | undefined> = showsLegs(lower) ? [undefined, ...legwears] : [undefined];
+    for (const legwear of legOptions) {
       for (const outer of outerOptions) {
         for (const shoe of shoeOptions) {
-          const parts = [top, bottom, outer, shoe].filter((p): p is ClothingItem => p !== undefined);
+          const parts = [...core, legwear, outer, shoe].filter((p): p is ClothingItem => p !== undefined);
           combos.push({ parts, score: outfitScore(parts, c, outers.length > 0) });
         }
       }
@@ -190,7 +238,7 @@ export function recommend({ items, weather, situation, profile, today }: Recomme
   const picked: typeof combos = [];
   const seen = new Set<string>();
   for (const combo of combos) {
-    const key = combo.parts.filter((p) => p.category === 'top' || p.category === 'bottom').map((p) => p.id).join('|');
+    const key = combo.parts.filter((p) => p.category === 'top' || p.category === 'bottom' || p.category === 'dress').map((p) => p.id).join('|');
     if (seen.has(key)) continue;
     seen.add(key);
     picked.push(combo);
@@ -211,8 +259,16 @@ export function recommend({ items, weather, situation, profile, today }: Recomme
   // 옷장에 맞는 두께가 없어서 얇은 옷이 골라졌으면 솔직하게 알린다
   const main = outfits[0];
   if (main) {
+    const lower = main.items.find((i) => i.category === 'bottom' || i.category === 'dress');
+    const legwear = main.items.find((i) => i.category === 'legwear');
+    const coldLegs = lower !== undefined && legWarmth(lower, legwear) < legTarget(lower, band)[0];
+    if (coldLegs && showsLegs(lower) && !legwear) {
+      tips.unshift(`${lower.name}만으로는 다리가 추워요. 레깅스·기모 스타킹을 등록하면 함께 추천해요.`);
+    }
     const tooThin = main.items.filter(
-      (i) => (i.category === 'top' && i.warmth < band.top[0]) || (i.category === 'bottom' && i.warmth < band.bottom[0]),
+      (i) =>
+        ((i.category === 'top' || i.category === 'dress') && i.warmth < band.top[0]) ||
+        (i.category === 'bottom' && !i.skirt && coldLegs),
     );
     if (tooThin.length > 0) {
       tips.unshift(

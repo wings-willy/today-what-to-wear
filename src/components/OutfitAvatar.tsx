@@ -9,7 +9,7 @@
  */
 import { useId, type ReactNode } from 'react';
 import { fillFor, safeId, shapeLabel, shapeOf } from '../lib/garment';
-import { DEFAULT_AVATAR, type AvatarStyle, type ClothingItem } from '../lib/types';
+import { DEFAULT_AVATAR, type AvatarStyle, type ClothingItem, type SkirtSpec } from '../lib/types';
 
 type Pt = [number, number];
 const CX = 100;
@@ -157,6 +157,40 @@ function legLimb(d: Dims): Limb {
   };
 }
 
+// ── 치마 ─────────────────────────────────────────────
+/** 길이별 밑단 높이: 미니는 허벅지 중간, 무릎은 무릎 바로 아래, 롱은 종아리 아래 */
+const HEM_Y: Record<SkirtSpec['length'], number> = { mini: 252, knee: 300, long: 346 };
+/** 라인별 퍼짐 정도 (골반에서 밑단까지 내려가는 길이당 바깥으로 벌어지는 비율) */
+const FLARE: Record<SkirtSpec['fit'], number> = { a: 0.3, h: 0.05, pleats: 0.24 };
+
+/** 골반부터 밑단까지 치마 왼쪽 윤곽 (위→아래→가운데) */
+function skirtLeft(d: Dims, s: SkirtSpec): Pt[] {
+  const hem = HEM_Y[s.length];
+  const hipW = d.hip + 3.5;
+  const flare = FLARE[s.fit] * (hem - 214);
+  return [
+    [CX - hipW, 214],
+    [CX - hipW - flare * 0.55, (214 + hem) / 2],
+    [CX - hipW - flare, hem],
+    [CX - (hipW + flare) * 0.45, hem + 3],
+  ];
+}
+
+function skirtFolds(d: Dims, s: SkirtSpec, top: number): string {
+  const hem = HEM_Y[s.length];
+  const hipW = d.hip + 3.5;
+  const hemW = hipW + FLARE[s.fit] * (hem - 214);
+  if (s.fit === 'pleats') {
+    return [-3, -2, -1, 0, 1, 2, 3]
+      .map((k) => `M${f(CX + (k * hipW) / 3.6)} ${top + 4} L${f(CX + (k * hemW) / 3.6)} ${hem + (3 - Math.abs(k)) * 0.7}`)
+      .join(' ');
+  }
+  if (s.fit === 'a') {
+    return [-1, 1].map((k) => `M${f(CX + k * hipW * 0.45)} ${top + 18} Q${f(CX + k * hemW * 0.5)} ${(top + hem) / 2 + 10} ${f(CX + k * hemW * 0.62)} ${hem}`).join(' ');
+  }
+  return `M${CX} ${hem - 22} L${CX} ${hem + 2}`; // H라인 트임
+}
+
 // ── 그리기 도우미: 윤곽선 → 채움 → 음영 (겹친 모양의 안쪽 선은 감춰진다) ──
 function Layered({ paths, fill, shade, part, extra, attrs }: {
   paths: string[]; fill: string; shade: string; part: string; extra?: ReactNode; attrs?: Record<string, string>;
@@ -234,8 +268,10 @@ export function OutfitAvatar({ items, avatar = DEFAULT_AVATAR, height = 260 }: P
   const shadow = `${uid}-shadow`;
   const pid = (i: ClothingItem) => `${uid}-${safeId(i.id)}`;
   const pick = (c: ClothingItem['category']) => items.find((i) => i.category === c);
-  const top = pick('top');
-  const bottom = pick('bottom');
+  const dress = pick('dress');
+  const top = dress ? undefined : pick('top');
+  const bottom = dress ? undefined : pick('bottom');
+  const legwear = pick('legwear');
   const outer = pick('outer');
   const shoes = pick('shoes');
   const acc = pick('accessory');
@@ -293,7 +329,26 @@ export function OutfitAvatar({ items, avatar = DEFAULT_AVATAR, height = 260 }: P
 
   // 하의
   let bottomPart: ReactNode = null;
-  if (bottom) {
+  if (bottom?.skirt) {
+    const fill = fillFor(bottom, pid(bottom));
+    const s = bottom.skirt;
+    const outline = smooth(sym([[CX - d.waist - 2.5, 188], [CX - d.waist - 3, 196], ...skirtLeft(d, s)]));
+    bottomPart = (
+      <Layered
+        part="bottom"
+        attrs={{ 'data-length': s.length === 'long' ? 'long' : 'short', 'data-skirt': s.length, 'data-hem': String(HEM_Y[s.length]) }}
+        paths={[outline]}
+        fill={fill}
+        shade={shade}
+        extra={
+          <>
+            {fold(`M${f(CX - d.waist - 2.5)} 196 Q${CX} 199 ${f(CX + d.waist + 2.5)} 196`)}
+            {fold(skirtFolds(d, s, 196), s.fit === 'pleats' && ['black', 'navy', 'brown', 'denim'].includes(bottom.color))}
+          </>
+        }
+      />
+    );
+  } else if (bottom) {
     const fill = fillFor(bottom, pid(bottom));
     const shorts = shapeOf(bottom) === 'shorts';
     const tEnd = shorts ? 0.36 : 1;
@@ -314,6 +369,52 @@ export function OutfitAvatar({ items, avatar = DEFAULT_AVATAR, height = 260 }: P
             {!shorts && fold(`M${f(2 * CX - knee[0] - 5)} ${f(knee[1])} Q${f(2 * CX - knee[0])} ${f(knee[1] + 3)} ${f(2 * CX - knee[0] + 5)} ${f(knee[1])}`)}
           </>
         }
+      />
+    );
+  }
+
+  // 원피스: 상체(몸판·소매) + 치마를 한 벌로
+  let dressPart: ReactNode = null;
+  if (dress) {
+    const fill = fillFor(dress, pid(dress));
+    const s: SkirtSpec = dress.skirt ?? { length: 'knee', fit: 'a' };
+    const longSleeve = dress.warmth >= 2;
+    const bodice = torsoLeft(d, 2.6).slice(0, 6); // 목 ~ 허리
+    const body = smooth(sym([[CX, 82], ...bodice, [CX - d.waist - 3.2, 190], ...skirtLeft(d, s)]));
+    const sl = limbShape(arm, longSleeve ? 0.95 : 0.28, 2.4, false);
+    const elbow = bez(arm.a, arm.c, arm.b, 0.5);
+    dressPart = (
+      <Layered
+        part="dress"
+        attrs={{ 'data-sleeve': longSleeve ? 'long' : 'short', 'data-skirt': s.length, 'data-hem': String(HEM_Y[s.length]) }}
+        paths={[body, smooth(sl), armR(sl)]}
+        fill={fill}
+        shade={shade}
+        extra={
+          <>
+            {fold(`M${f(CX - d.waist - 2)} 168 Q${CX} 172 ${f(CX + d.waist + 2)} 168`)}
+            {fold(skirtFolds(d, s, 172))}
+            {longSleeve && fold(`M${f(elbow[0] - 3)} ${f(elbow[1] - 2)} Q${f(elbow[0] + 1)} ${f(elbow[1] + 2)} ${f(elbow[0] + 5)} ${f(elbow[1] - 1)}`)}
+            {dress.formality >= 4 && [96, 118, 140].map((y) => <circle key={y} cx={CX} cy={y} r="1.3" fill="#00000035" />)}
+          </>
+        }
+      />
+    );
+  }
+
+  // 스타킹·레깅스: 맨다리 위, 치마 아래
+  let legwearPart: ReactNode = null;
+  if (legwear) {
+    const sheer = shapeOf(legwear) === 'tights';
+    const l = limbShape(leg, 0.99, 0.6);
+    const hipBand = smooth(sym([[CX - d.hip - 0.5, 208], [CX - d.hip, 226], [CX - d.hip * 0.3, 242], [CX - 2, 244]]));
+    legwearPart = (
+      <Layered
+        part="legwear"
+        attrs={{ 'data-sheer': sheer ? 'true' : 'false', opacity: sheer ? '0.55' : '1' }}
+        paths={[hipBand, smooth(l), smooth(mirror(l))]}
+        fill={fillFor(legwear, pid(legwear))}
+        shade={shade}
       />
     );
   }
@@ -414,10 +515,12 @@ export function OutfitAvatar({ items, avatar = DEFAULT_AVATAR, height = 260 }: P
       <Layered part="torso" paths={[torso]} fill={skin.fill} shade={skinShade} />
       <Layered part="arms" paths={[smooth(armL), armR(armL)]} fill={skin.fill} shade={skinShade} />
 
-      {/* 옷: 하의 → 신발 → 상의 → 아우터 */}
+      {/* 옷: 스타킹 → 하의 → 신발 → 상의(또는 원피스) → 아우터 */}
+      {legwearPart}
       {bottomPart}
       {shoesPart}
       {topPart}
+      {dressPart}
       {outerPart}
 
       {/* 목·얼굴·손은 옷 위 */}

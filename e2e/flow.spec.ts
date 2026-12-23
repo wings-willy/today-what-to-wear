@@ -43,3 +43,15 @@ test('옷 등록 → 오늘 날씨 → 코디 추천 → 착용 기록 → 새�
   await expect(page.getByText('흰 셔츠')).toBeVisible();
   await expect(page.getByText(/1번 입음/).first()).toBeVisible();
 });
+
+test('치마·원피스: 샘플을 넣고 추운 날(Mock 9°C) 원피스나 치마 코디를 마네킹에 입힌다', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: '옷장' }).click();
+  await page.getByRole('button', { name: /치마·원피스 샘플/ }).click();
+  await expect(page.getByText('회색 니트 원피스')).toBeVisible();
+  await page.getByRole('button', { name: '오늘' }).click();
+  await page.getByRole('button', { name: '코디 추천받기' }).click();
+  const main = page.getByRole('article', { name: '추천 1' });
+  const avatar = main.getByRole('img', { name: /입은 모습/ });
+  await expect(avatar.locator('[data-part="dress"], [data-part="bottom"][data-skirt]').first()).toBeVisible();
+});

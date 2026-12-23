@@ -2,10 +2,11 @@ import { useState, type FormEvent } from 'react';
 import { COLOR_INFO, COLOR_NAMES } from '../lib/color';
 import { newId } from '../lib/date';
 import { processPhoto } from '../lib/image';
-import { sampleItems } from '../lib/samples';
+import { shapeLabel } from '../lib/garment';
+import { sampleItems, skirtSampleItems } from '../lib/samples';
 import {
-  CATEGORIES, CATEGORY_LABELS,
-  type Category, type ClothingItem, type ColorName, type Level,
+  CATEGORIES, CATEGORY_LABELS, SKIRT_FIT_LABELS, SKIRT_LENGTH_LABELS,
+  type Category, type ClothingItem, type ColorName, type Level, type SkirtFit, type SkirtLength, type SkirtSpec,
 } from '../lib/types';
 import { ItemThumb } from './ItemThumb';
 
@@ -35,9 +36,21 @@ interface Draft {
   formality: Level;
   waterproof: boolean;
   photo?: string;
+  /** 하의일 때 바지인지 치마인지 */
+  bottomKind: 'pants' | 'skirt';
+  skirt: SkirtSpec;
 }
 
-const EMPTY: Draft = { name: '', category: 'top', color: 'black', warmth: 3, formality: 3, waterproof: false };
+const EMPTY: Draft = {
+  name: '', category: 'top', color: 'black', warmth: 3, formality: 3, waterproof: false,
+  bottomKind: 'pants', skirt: { length: 'knee', fit: 'a' },
+};
+
+/** 폼 입력 → 저장할 옷 정보 (치마 정보는 치마·원피스일 때만 남긴다) */
+function fromDraft({ bottomKind, skirt, ...rest }: Draft): Omit<ClothingItem, 'id' | 'wearCount' | 'createdAt'> {
+  const hasSkirt = rest.category === 'dress' || (rest.category === 'bottom' && bottomKind === 'skirt');
+  return hasSkirt ? { ...rest, skirt } : rest;
+}
 
 function AddItemForm({ onSave, onCancel }: { onSave: (d: Draft) => void; onCancel: () => void }) {
   const [d, setD] = useState<Draft>(EMPTY);
@@ -83,6 +96,32 @@ function AddItemForm({ onSave, onCancel }: { onSave: (d: Draft) => void; onCance
           ))}
         </select>
       </label>
+
+      {d.category === 'bottom' && (
+        <label className="field">
+          <span>하의 모양</span>
+          <select value={d.bottomKind} onChange={(e) => setD({ ...d, bottomKind: e.target.value as Draft['bottomKind'] })}>
+            <option value="pants">바지</option>
+            <option value="skirt">치마</option>
+          </select>
+        </label>
+      )}
+      {(d.category === 'dress' || (d.category === 'bottom' && d.bottomKind === 'skirt')) && (
+        <div className="row">
+          <label className="field">
+            <span>치마 길이</span>
+            <select value={d.skirt.length} onChange={(e) => setD({ ...d, skirt: { ...d.skirt, length: e.target.value as SkirtLength } })}>
+              {Object.entries(SKIRT_LENGTH_LABELS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+            </select>
+          </label>
+          <label className="field">
+            <span>치마 라인</span>
+            <select value={d.skirt.fit} onChange={(e) => setD({ ...d, skirt: { ...d.skirt, fit: e.target.value as SkirtFit } })}>
+              {Object.entries(SKIRT_FIT_LABELS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+            </select>
+          </label>
+        </div>
+      )}
 
       <fieldset className="field">
         <legend>색</legend>
@@ -146,7 +185,7 @@ export function WardrobeView({ items, onChange }: Props) {
   const shown = filter === 'all' ? items : items.filter((i) => i.category === filter);
 
   async function save(d: Draft) {
-    const item: ClothingItem = { ...d, id: newId(), wearCount: 0, createdAt: new Date().toISOString() };
+    const item: ClothingItem = { ...fromDraft(d), id: newId(), wearCount: 0, createdAt: new Date().toISOString() };
     await onChange([item, ...items]);
     setAdding(false);
   }
@@ -171,6 +210,13 @@ export function WardrobeView({ items, onChange }: Props) {
           <button onClick={() => void onChange(sampleItems())}>샘플 옷 14벌 넣어 보기</button>
         </div>
       )}
+      {!adding && !items.some((i) => i.id.startsWith('sample-skirt')) && (
+        <p className="hint">
+          <button className="ghost" onClick={() => void onChange([...items, ...skirtSampleItems()])}>
+            치마·원피스 샘플 9벌 더 넣기
+          </button>
+        </p>
+      )}
 
       {items.length > 0 && (
         <div className="tabs" role="group" aria-label="카테고리 필터">
@@ -189,7 +235,7 @@ export function WardrobeView({ items, onChange }: Props) {
             <div className="item-body">
               <strong>{item.name}</strong>
               <span className="meta">
-                {CATEGORY_LABELS[item.category]} · {COLOR_INFO[item.color].label} · 두께 {item.warmth} · 격식 {item.formality}
+                {CATEGORY_LABELS[item.category]}{item.skirt ? ` (${shapeLabel(item)} · ${SKIRT_FIT_LABELS[item.skirt.fit]})` : ''} · {COLOR_INFO[item.color].label} · 두께 {item.warmth} · 격식 {item.formality}
                 {item.waterproof ? ' · 방수' : ''}
               </span>
               <span className="meta">{item.wearCount > 0 ? `${item.wearCount}번 입음 · 마지막 ${item.lastWornAt ?? ''}` : '아직 안 입음'}</span>

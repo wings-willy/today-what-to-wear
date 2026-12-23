@@ -175,7 +175,7 @@ export function TodayView({ items, profile, onItemsChange }: Props) {
                 {o.items.map((i) => (
                   <li key={i.id}>
                     <ItemThumb item={i} size={idx === 0 ? 72 : 56} />
-                    <span className="label">{CATEGORY_LABELS[i.category]}{i.category === 'top' || i.category === 'bottom' || i.category === 'outer' ? ` · ${shapeLabel(i)}` : ''}</span>
+                    <span className="label">{i.category === 'legwear' ? shapeLabel(i) : CATEGORY_LABELS[i.category]}{i.category === 'shoes' || i.category === 'accessory' || i.category === 'legwear' ? '' : ` · ${shapeLabel(i).replace(/ ?원피스$/, '')}`}</span>
                     <span>{i.name}</span>
                   </li>
                 ))}
