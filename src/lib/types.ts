@@ -96,9 +96,27 @@ export interface Situation {
 }
 
 // ── 프로필 ───────────────────────────────────────────
+export interface AvatarStyle {
+  body: 'male' | 'female';
+  build: 'slim' | 'regular' | 'broad';
+  hair: 'short' | 'bob' | 'long';
+  skin: 'light' | 'medium' | 'deep';
+}
+
+export const DEFAULT_AVATAR: AvatarStyle = { body: 'male', build: 'regular', hair: 'short', skin: 'light' };
+
+export const AVATAR_LABELS = {
+  body: { male: '남성', female: '여성' },
+  build: { slim: '마른 편', regular: '보통', broad: '듬직한 편' },
+  hair: { short: '짧은 머리', bob: '단발', long: '긴 머리' },
+  skin: { light: '밝은 톤', medium: '중간 톤', deep: '어두운 톤' },
+} as const;
+
 export interface Profile {
   /** -1: 더위를 많이 탐, 0: 보통, 1: 추위를 많이 탐 */
   coldSensitivity: -1 | 0 | 1;
+  /** 추천 화면 마네킹 모습 (없으면 DEFAULT_AVATAR) */
+  avatar?: AvatarStyle;
 }
 
 // ── 추천 결과 ────────────────────────────────────────

@@ -122,3 +122,8 @@ fieldset.card { padding: 14px; border: 1px solid var(--line); }
 .bottom-nav button { flex: 1; max-width: 170px; border: none; display: grid; justify-items: center; font-size: 0.8rem; padding: 4px; }
 .bottom-nav button span { font-size: 1.25rem; }
 .bottom-nav button.on { background: var(--primary-soft); }
+
+/* 마네킹 설정 */
+.avatar-settings { display: flex; gap: 14px; align-items: flex-start; }
+.avatar-settings > div { flex: 1; min-width: 0; }
+.avatar-settings .field { margin: 6px 0; }

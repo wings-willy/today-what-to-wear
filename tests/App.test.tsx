@@ -66,3 +66,24 @@ describe('핵심 흐름: 옷 등록 → 오늘 날씨 → 코디 추천', () => 
     expect(await screen.findByText(/상의.*하의|하의.*상의/)).toBeInTheDocument();
   });
 });
+
+describe('설정: 마네킹 모습', () => {
+  it('성별·머리를 바꾸면 미리보기와 추천 화면에 반영되고 저장된다', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(screen.getByRole('button', { name: '설정' }));
+    await user.selectOptions(screen.getByLabelText('성별'), 'female');
+    await user.selectOptions(screen.getByLabelText('머리'), 'long');
+    const preview = screen.getByRole('img', { name: /입은 모습/ });
+    expect(preview.dataset.body).toBe('female');
+    expect(preview.dataset.hair).toBe('long');
+
+    await user.click(screen.getByRole('button', { name: '옷장' }));
+    await user.click(screen.getByRole('button', { name: /샘플 옷/ }));
+    await user.click(screen.getByRole('button', { name: '오늘' }));
+    await screen.findByText(/서울/);
+    await user.click(screen.getByRole('button', { name: '코디 추천받기' }));
+    const main = await screen.findByRole('article', { name: '추천 1' });
+    expect(within(main).getByRole('img').dataset.body).toBe('female');
+  });
+});

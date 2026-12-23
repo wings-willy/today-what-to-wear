@@ -64,3 +64,41 @@ describe('OutfitAvatar — 옷을 입은 모습', () => {
     expect(container.querySelector('pattern image')!.getAttribute('href')).toBe('data:image/jpeg;base64,AAAA');
   });
 });
+
+describe('OutfitAvatar — 사람 모습 설정', () => {
+  const outfit = [item({ category: 'top', warmth: 3 }), item({ category: 'bottom', warmth: 3 })];
+
+  it('기본은 남성·보통 체형·짧은 머리', () => {
+    const { getByRole } = render(<OutfitAvatar items={outfit} />);
+    const svg = getByRole('img');
+    expect(svg.dataset.body).toBe('male');
+    expect(svg.dataset.build).toBe('regular');
+    expect(svg.dataset.hair).toBe('short');
+  });
+
+  it('성별·체형·머리·피부색 설정이 반영된다', () => {
+    const { getByRole, container } = render(
+      <OutfitAvatar items={outfit} avatar={{ body: 'female', build: 'slim', hair: 'long', skin: 'deep' }} />,
+    );
+    const svg = getByRole('img');
+    expect(svg.dataset.body).toBe('female');
+    expect(svg.dataset.build).toBe('slim');
+    expect(svg.dataset.hair).toBe('long');
+    expect(container.querySelector('[data-part="head"]')!.getAttribute('fill')).toBe('#a8754f');
+  });
+
+  it('체형이 넓을수록 어깨가 넓다', () => {
+    const slim = render(<OutfitAvatar items={outfit} avatar={{ body: 'male', build: 'slim', hair: 'short', skin: 'light' }} />);
+    const broad = render(<OutfitAvatar items={outfit} avatar={{ body: 'male', build: 'broad', hair: 'short', skin: 'light' }} />);
+    const w = (c: HTMLElement) => Number(c.querySelector('svg')!.dataset.shoulder);
+    expect(w(broad.container)).toBeGreaterThan(w(slim.container));
+  });
+
+  it('얼굴(눈·입)이 있고, 옷은 몸 위에 그린다(옷이 몸보다 뒤에 온다)', () => {
+    const { container } = render(<OutfitAvatar items={outfit} />);
+    expect(container.querySelectorAll('[data-part="face"] ellipse').length).toBeGreaterThanOrEqual(2);
+    const order = [...container.querySelectorAll('[data-part]')].map((e) => e.getAttribute('data-part'));
+    expect(order.indexOf('top')).toBeGreaterThan(order.indexOf('torso'));
+    expect(order.indexOf('bottom')).toBeGreaterThan(order.indexOf('legs'));
+  });
+});

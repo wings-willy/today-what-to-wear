@@ -48,3 +48,17 @@ describe('storage (IndexedDB)', () => {
     await expect(importData('{"foo":1}')).rejects.toThrow();
   });
 });
+
+describe('마네킹 설정 저장', () => {
+  it('예전 프로필(마네킹 설정 없음)도 그대로 읽힌다', async () => {
+    await saveProfile({ coldSensitivity: 1 });
+    const p = await loadProfile();
+    expect(p.coldSensitivity).toBe(1);
+    expect(p.avatar).toBeUndefined();
+  });
+  it('마네킹 설정을 저장하고 다시 읽는다', async () => {
+    const avatar = { body: 'female', build: 'broad', hair: 'bob', skin: 'medium' } as const;
+    await saveProfile({ coldSensitivity: 0, avatar });
+    expect((await loadProfile()).avatar).toEqual(avatar);
+  });
+});

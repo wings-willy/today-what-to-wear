@@ -1,6 +1,18 @@
 import { useState } from 'react';
+import { sampleItems } from '../lib/samples';
 import { exportData, importData } from '../lib/storage';
-import type { Profile } from '../lib/types';
+import { AVATAR_LABELS, DEFAULT_AVATAR, type AvatarStyle, type Profile } from '../lib/types';
+import { OutfitAvatar } from './OutfitAvatar';
+
+// 미리보기용 코디: 샘플 옷장의 셔츠·면바지·트렌치·운동화
+const PREVIEW = sampleItems(new Date(0)).filter((i) => ['옥스포드 셔츠', '베이지 면바지', '트렌치 코트', '흰 운동화'].includes(i.name));
+
+const AVATAR_FIELDS: Array<{ key: keyof AvatarStyle; label: string }> = [
+  { key: 'body', label: '성별' },
+  { key: 'build', label: '체형' },
+  { key: 'hair', label: '머리' },
+  { key: 'skin', label: '피부색' },
+];
 
 interface Props {
   profile: Profile;
@@ -16,6 +28,7 @@ const SENSITIVITY: Array<{ value: Profile['coldSensitivity']; label: string }> =
 
 export function SettingsView({ profile, onProfileChange, onImported }: Props) {
   const [msg, setMsg] = useState('');
+  const avatar = profile.avatar ?? DEFAULT_AVATAR;
 
   async function download() {
     const blob = new Blob([await exportData()], { type: 'application/json' });
@@ -56,6 +69,29 @@ export function SettingsView({ profile, onProfileChange, onImported }: Props) {
           </label>
         ))}
       </fieldset>
+
+      <div className="card">
+        <h3>마네킹 모습</h3>
+        <p className="hint">추천 화면에서 옷을 입혀 보여 줄 사람 모습이에요.</p>
+        <div className="avatar-settings">
+          <OutfitAvatar items={PREVIEW} avatar={avatar} height={240} />
+          <div>
+            {AVATAR_FIELDS.map(({ key, label }) => (
+              <label key={key} className="field">
+                <span>{label}</span>
+                <select
+                  value={avatar[key]}
+                  onChange={(e) => onProfileChange({ ...profile, avatar: { ...avatar, [key]: e.target.value } as AvatarStyle })}
+                >
+                  {Object.entries(AVATAR_LABELS[key]).map(([v, l]) => (
+                    <option key={v} value={v}>{l}</option>
+                  ))}
+                </select>
+              </label>
+            ))}
+          </div>
+        </div>
+      </div>
 
       <div className="card">
         <h3>데이터</h3>

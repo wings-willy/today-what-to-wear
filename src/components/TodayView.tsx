@@ -170,7 +170,7 @@ export function TodayView({ items, profile, onItemsChange }: Props) {
             <article key={o.items.map((i) => i.id).join('|')} className={`card outfit${idx === 0 ? ' main' : ''}`} aria-label={idx === 0 ? '추천 1' : `대안 ${idx}`}>
               <h3>{idx === 0 ? '오늘의 추천' : `대안 ${idx}`}</h3>
               <div className="outfit-body">
-              <OutfitAvatar items={o.items} height={idx === 0 ? 300 : 220} />
+              <OutfitAvatar items={o.items} avatar={profile.avatar} height={idx === 0 ? 300 : 220} />
               <ul className="outfit-items">
                 {o.items.map((i) => (
                   <li key={i.id}>
