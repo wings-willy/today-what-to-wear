@@ -1,0 +1,10 @@
+node_modules/
+dist/
+test-results/
+playwright-report/
+# 환경변수 (이 앱은 비밀값이 필요 없지만 습관적으로 제외)
+.env
+.env.local
+.env.*.local
+*.log
+*.tsbuildinfo
