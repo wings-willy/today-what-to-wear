@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { recommend, effectiveTemp, tempBand, targetFormality } from '../src/lib/recommend';
 import type { ClothingItem, Weather, Situation, Profile } from '../src/lib/types';
+import { sampleItems } from '../src/lib/samples';
 
 let seq = 0;
 function item(p: Partial<ClothingItem> & Pick<ClothingItem, 'category'>): ClothingItem {
@@ -192,6 +193,28 @@ describe('recommend', () => {
     const text = r.outfits[0]!.reasons.join(' ');
     expect(text).toMatch(/24°C/);
     expect(text).toMatch(/출근/);
+  });
+
+  it('회귀: 샘플 옷장 + 체감 3°C → 메인·대안 모두 반팔·반바지가 아니고 아우터가 있다', () => {
+    const items = sampleItems();
+    const w = weather({ tempNow: 5, feelsLike: 3, tempMin: 1, tempMax: 9 });
+    for (const timeOfDay of ['morning', 'afternoon', 'evening', 'all_day'] as const) {
+      const r = recommend({ items, weather: w, situation: { activities: ['work'], timeOfDay }, profile: normal, today: TODAY });
+      expect(r.outfits.length).toBeGreaterThan(0);
+      for (const o of r.outfits) {
+        const top = o.items.find((i) => i.category === 'top')!;
+        const bottom = o.items.find((i) => i.category === 'bottom')!;
+        expect(top.warmth).toBeGreaterThanOrEqual(2);
+        expect(bottom.warmth).toBeGreaterThanOrEqual(2);
+        expect(o.items.some((i) => i.category === 'outer')).toBe(true);
+      }
+    }
+  });
+
+  it('추운 날 얇은 상의밖에 없으면 경고 팁을 준다', () => {
+    const items = [item({ category: 'top', name: '반팔', warmth: 1 }), item({ category: 'bottom', warmth: 3 })];
+    const r = recommend({ items, weather: weather({ tempNow: 3, feelsLike: 3, tempMin: 3, tempMax: 3 }), situation: workDay, profile: normal, today: TODAY });
+    expect(r.tips.join(' ')).toMatch(/얇/);
   });
 
   it('일교차가 크면 겉옷 팁을 준다', () => {

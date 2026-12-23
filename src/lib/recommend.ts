@@ -208,6 +208,19 @@ export function recommend({ items, weather, situation, profile, today }: Recomme
     return { items: withAcc, score, reasons: buildReasons(withAcc, c, weather, t, situation) };
   });
 
+  // 옷장에 맞는 두께가 없어서 얇은 옷이 골라졌으면 솔직하게 알린다
+  const main = outfits[0];
+  if (main) {
+    const tooThin = main.items.filter(
+      (i) => (i.category === 'top' && i.warmth < band.top[0]) || (i.category === 'bottom' && i.warmth < band.bottom[0]),
+    );
+    if (tooThin.length > 0) {
+      tips.unshift(
+        `${tooThin.map((i) => i.name).join(', ')}은(는) 오늘 기온엔 얇아요. 옷장에 더 두꺼운 ${tooThin.map((i) => CATEGORY_LABELS[i.category]).join('·')}을(를) 등록하면 더 맞게 추천돼요.`,
+      );
+    }
+  }
+
   return { outfits, missing, tips, effectiveTemp: t };
 }
 

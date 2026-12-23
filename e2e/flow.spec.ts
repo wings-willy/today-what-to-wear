@@ -24,6 +24,20 @@ test('옷 등록 → 오늘 날씨 → 코디 추천 → 착용 기록 → 새�
   await main.getByRole('button', { name: '이걸로 입을래요' }).click();
   await expect(page.getByText(/기록했어요/)).toBeVisible();
 
+  // 옷 입은 모습(마네킹)이 그려진다
+  await expect(main.getByRole('img', { name: /입은 모습/ })).toBeVisible();
+
+  // 도시 검색: 한글 "부산" → 내장 목록 → 날씨 카드가 부산으로
+  await page.getByLabel('도시 검색').fill('부산');
+  await page.getByRole('button', { name: '검색' }).click();
+  await page.getByRole('button', { name: /부산 · 부산광역시/ }).click();
+  await expect(page.locator('.weather .city')).toHaveText('부산');
+
+  // 현재 위치 버튼 (Mock 모드: 서울로 가정, 안내 문구)
+  await page.getByRole('button', { name: /현재 위치/ }).click();
+  await expect(page.locator('.weather .city')).toHaveText('서울');
+  await expect(page.getByText(/위치를 서울로 가정/)).toBeVisible();
+
   await page.reload();
   await page.getByRole('button', { name: '옷장' }).click();
   await expect(page.getByText('흰 셔츠')).toBeVisible();

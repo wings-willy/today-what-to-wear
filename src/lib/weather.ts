@@ -2,6 +2,7 @@
  * 날씨: Open-Meteo (https://open-meteo.com) — API 키·가입 없이 쓰는 공개 API.
  * Mock 모드(VITE_MOCK_MODE=true)에서는 네트워크를 쓰지 않는다.
  */
+import { distanceKm, findLocalCities, nearestCity } from './places';
 import type { Place, Weather } from './types';
 
 type FetchLike = (input: string) => Promise<Response>;
@@ -78,20 +79,49 @@ export interface CityResult extends Place {
 }
 
 interface GeoResponse {
-  results?: Array<{ name: string; latitude: number; longitude: number; country?: string; admin1?: string }>;
+  results?: Array<{
+    name: string; latitude: number; longitude: number;
+    country?: string; admin1?: string; feature_code?: string; population?: number;
+  }>;
 }
 
-export async function searchCity(name: string, fetchImpl: FetchLike = (u) => fetch(u)): Promise<CityResult[]> {
-  const params = new URLSearchParams({ name, count: '5', language: 'ko', format: 'json' });
+/** 지형(산·하천 등)이 아닌 사람이 사는 곳인지 (GeoNames feature code: PPL*) */
+function isPopulatedPlace(code: string | undefined): boolean {
+  return code === undefined || code.startsWith('PPL');
+}
+
+async function searchRemote(name: string, fetchImpl: FetchLike): Promise<CityResult[]> {
+  const params = new URLSearchParams({ name, count: '10', language: 'ko', format: 'json' });
   const res = await fetchImpl(`https://geocoding-api.open-meteo.com/v1/search?${params.toString()}`);
   if (!res.ok) throw new Error('도시 검색에 실패했어요');
   const body = (await res.json()) as GeoResponse;
-  return (body.results ?? []).map((r) => ({
-    city: r.name,
-    lat: r.latitude,
-    lon: r.longitude,
-    label: [r.name, [r.admin1, r.country].filter(Boolean).join(', ')].filter(Boolean).join(' · '),
-  }));
+  return (body.results ?? [])
+    .filter((r) => isPopulatedPlace(r.feature_code))
+    .sort((a, b) => (b.population ?? 0) - (a.population ?? 0))
+    .map((r) => ({
+      city: r.name,
+      lat: r.latitude,
+      lon: r.longitude,
+      label: [r.name, [r.admin1, r.country].filter(Boolean).join(', ')].filter(Boolean).join(' · '),
+    }));
+}
+
+/**
+ * 도시 검색: 앱 안의 국내 도시 목록을 먼저, 그다음 Open-Meteo 지오코딩(키 없음).
+ * 원격 검색이 실패해도 내장 결과가 있으면 그것만 돌려준다.
+ */
+export async function searchCity(name: string, fetchImpl: FetchLike = (u) => fetch(u)): Promise<CityResult[]> {
+  const local = findLocalCities(name);
+  if (isMockMode()) return local; // 테스트 모드: 외부 호출 없이 내장 목록만
+  let remote: CityResult[] = [];
+  try {
+    remote = await searchRemote(name, fetchImpl);
+  } catch (e) {
+    if (local.length === 0) throw e instanceof Error ? e : new Error('도시 검색에 실패했어요');
+  }
+  // 내장 도시와 20km 안의 원격 결과는 같은 곳으로 보고 뺀다
+  const rest = remote.filter((r) => !local.some((l) => distanceKm(l.lat, l.lon, r.lat, r.lon) < 20));
+  return [...local, ...rest].slice(0, 6);
 }
 
 export function mockWeather(city = DEFAULT_PLACE.city): Weather {
@@ -134,18 +164,69 @@ export async function getWeather(place: Place, fetchImpl?: FetchLike): Promise<W
   return w;
 }
 
-export function getCurrentPlace(): Promise<Place> {
+export interface CurrentPlaceResult {
+  place: Place;
+  /** true면 GPS가 아니라 인터넷 접속(IP) 위치라 대략적 */
+  approximate: boolean;
+  note: string;
+}
+
+interface IpGeo {
+  latitude?: string | number;
+  longitude?: string | number;
+  city?: string | null;
+}
+
+function gpsPosition(geo: Geolocation | undefined): Promise<{ lat: number; lon: number }> {
   return new Promise((resolve, reject) => {
-    if (!('geolocation' in navigator)) {
-      reject(new Error('이 브라우저는 위치 기능을 지원하지 않아요'));
+    if (!geo) {
+      reject(new Error('no geolocation'));
       return;
     }
-    navigator.geolocation.getCurrentPosition(
-      (pos) => resolve({ city: '현재 위치', lat: pos.coords.latitude, lon: pos.coords.longitude }),
-      () => reject(new Error('위치 권한이 없어요. 도시를 직접 검색해 주세요.')),
-      { timeout: 10_000, maximumAge: 30 * 60 * 1000 },
+    geo.getCurrentPosition(
+      (pos) => resolve({ lat: pos.coords.latitude, lon: pos.coords.longitude }),
+      (err) => reject(new Error(err.message || 'geolocation failed')),
+      { timeout: 8_000, maximumAge: 30 * 60 * 1000 },
     );
   });
+}
+
+function nameFor(lat: number, lon: number, fallback: string): string {
+  return nearestCity(lat, lon)?.city ?? fallback;
+}
+
+/**
+ * 현재 위치: ① 브라우저 GPS/Wi-Fi 위치 → ② 실패하면 인터넷 접속 위치(geojs.io, 키 없음, 대략적).
+ * 도시 이름은 내장 국내 도시 목록에서 가장 가까운 곳으로 붙인다.
+ */
+export async function getCurrentPlace(opts: { geo?: Geolocation; fetchImpl?: FetchLike } = {}): Promise<CurrentPlaceResult> {
+  const geo = 'geo' in opts ? opts.geo : typeof navigator !== 'undefined' ? navigator.geolocation : undefined;
+  const fetchImpl = opts.fetchImpl ?? ((u: string) => fetch(u));
+  if (isMockMode() && !opts.fetchImpl) {
+    return { place: { ...DEFAULT_PLACE }, approximate: true, note: '테스트 모드: 위치를 서울로 가정했어요.' };
+  }
+  try {
+    const { lat, lon } = await gpsPosition(geo);
+    return { place: { city: nameFor(lat, lon, '현재 위치'), lat, lon }, approximate: false, note: '' };
+  } catch {
+    /* 권한 거부·시간 초과 → 대략 위치로 */
+  }
+  try {
+    const res = await fetchImpl('https://get.geojs.io/v1/ip/geo.json');
+    if (!res.ok) throw new Error(String(res.status));
+    const ip = (await res.json()) as IpGeo;
+    const lat = Number(ip.latitude);
+    const lon = Number(ip.longitude);
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) throw new Error('no coords');
+    const city = nameFor(lat, lon, ip.city ?? '현재 위치 근처');
+    return {
+      place: { city, lat, lon },
+      approximate: true,
+      note: `브라우저 위치 권한이 없어 인터넷 접속 위치로 대략 찾았어요 (${city} 근처). 다르면 도시를 검색해 주세요.`,
+    };
+  } catch {
+    throw new Error('위치를 찾지 못했어요. 주소창 왼쪽 자물쇠 → 위치 허용을 켜거나, 도시 이름으로 검색해 주세요.');
+  }
 }
 
 const PLACE_KEY = 'cloth.place';

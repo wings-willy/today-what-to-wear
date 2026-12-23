@@ -11,6 +11,8 @@ import {
   getCurrentPlace, getWeather, loadPlace, savePlace, searchCity, weatherEmoji, type CityResult,
 } from '../lib/weather';
 import { ItemThumb } from './ItemThumb';
+import { OutfitAvatar } from './OutfitAvatar';
+import { shapeLabel } from '../lib/garment';
 
 function WeatherCard({ weather }: { weather: Weather }) {
   return (
@@ -45,9 +47,12 @@ export function TodayView({ items, profile, onItemsChange }: Props) {
   const [situation, setSituation] = useState<Situation>({ activities: [], timeOfDay: 'all_day' });
   const [result, setResult] = useState<Recommendation | null>(null);
   const [notice, setNotice] = useState('');
+  const [placeNote, setPlaceNote] = useState('');
+  const [busy, setBusy] = useState<'' | 'search' | 'locate'>('');
 
   useEffect(() => {
     let alive = true;
+    setWeather(null); // 장소가 바뀌면 이전 도시 날씨를 지운다
     setWeatherError('');
     getWeather(place)
       .then((w) => alive && setWeather(w))
@@ -57,7 +62,9 @@ export function TodayView({ items, profile, onItemsChange }: Props) {
     };
   }, [place]);
 
-  function choosePlace(p: Place) {
+  function choosePlace(p: Place, note = '') {
+    setWeatherError('');
+    setPlaceNote(note);
     savePlace(p);
     setPlace(p);
     setCities([]);
@@ -68,20 +75,29 @@ export function TodayView({ items, profile, onItemsChange }: Props) {
   async function onSearch(e: FormEvent) {
     e.preventDefault();
     if (!query.trim()) return;
+    setBusy('search');
+    setWeatherError('');
     try {
       const found = await searchCity(query.trim());
       setCities(found);
-      if (found.length === 0) setWeatherError('검색 결과가 없어요. 다른 이름으로 찾아보세요.');
+      if (found.length === 0) setWeatherError('검색 결과가 없어요. 시·군 이름(예: 수원, 김천)이나 영어 이름으로 찾아보세요.');
     } catch (err) {
       setWeatherError(err instanceof Error ? err.message : '도시 검색에 실패했어요');
+    } finally {
+      setBusy('');
     }
   }
 
   async function useMyLocation() {
+    setBusy('locate');
+    setWeatherError('');
     try {
-      choosePlace(await getCurrentPlace());
+      const r = await getCurrentPlace();
+      choosePlace(r.place, r.note);
     } catch (err) {
       setWeatherError(err instanceof Error ? err.message : '위치를 가져오지 못했어요');
+    } finally {
+      setBusy('');
     }
   }
 
@@ -108,12 +124,15 @@ export function TodayView({ items, profile, onItemsChange }: Props) {
     <section>
       <h2>오늘 날씨</h2>
       {weather ? <WeatherCard weather={weather} /> : !weatherError && <div className="card">날씨 불러오는 중…</div>}
+      {placeNote && <p className="hint" role="status">{placeNote}</p>}
       {weatherError && <p className="error" role="alert">{weatherError}</p>}
 
       <form className="row search" onSubmit={(e) => void onSearch(e)}>
         <input aria-label="도시 검색" placeholder="도시 이름 (예: 부산)" value={query} onChange={(e) => setQuery(e.target.value)} />
-        <button type="submit">검색</button>
-        <button type="button" onClick={() => void useMyLocation()}>📍 현재 위치</button>
+        <button type="submit" disabled={busy !== ''}>{busy === 'search' ? '검색 중…' : '검색'}</button>
+        <button type="button" disabled={busy !== ''} onClick={() => void useMyLocation()}>
+          {busy === 'locate' ? '찾는 중…' : '📍 현재 위치'}
+        </button>
       </form>
       {cities.length > 0 && (
         <ul className="city-list">
@@ -150,15 +169,18 @@ export function TodayView({ items, profile, onItemsChange }: Props) {
           {result.outfits.map((o, idx) => (
             <article key={o.items.map((i) => i.id).join('|')} className={`card outfit${idx === 0 ? ' main' : ''}`} aria-label={idx === 0 ? '추천 1' : `대안 ${idx}`}>
               <h3>{idx === 0 ? '오늘의 추천' : `대안 ${idx}`}</h3>
+              <div className="outfit-body">
+              <OutfitAvatar items={o.items} height={idx === 0 ? 300 : 220} />
               <ul className="outfit-items">
                 {o.items.map((i) => (
                   <li key={i.id}>
                     <ItemThumb item={i} size={idx === 0 ? 72 : 56} />
-                    <span className="label">{CATEGORY_LABELS[i.category]}</span>
+                    <span className="label">{CATEGORY_LABELS[i.category]}{i.category === 'top' || i.category === 'bottom' || i.category === 'outer' ? ` · ${shapeLabel(i)}` : ''}</span>
                     <span>{i.name}</span>
                   </li>
                 ))}
               </ul>
+              </div>
               <ul className="reasons">
                 {o.reasons.map((r) => <li key={r}>{r}</li>)}
               </ul>

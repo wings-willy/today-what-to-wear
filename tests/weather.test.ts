@@ -36,9 +36,9 @@ describe('fetchWeather (Open-Meteo, 키 없음)', () => {
 
 describe('searchCity', () => {
   it('도시 이름으로 좌표를 찾는다', async () => {
-    const f = okFetch({ results: [{ name: '부산', latitude: 35.1, longitude: 129.04, country: '대한민국', admin1: '부산광역시' }] });
-    const r = await searchCity('부산', f);
-    expect(r[0]).toEqual({ city: '부산', lat: 35.1, lon: 129.04, label: '부산 · 부산광역시, 대한민국' });
+    const f = okFetch({ results: [{ name: '오사카', latitude: 34.69, longitude: 135.5, country: '일본', admin1: '오사카부', feature_code: 'PPLA' }] });
+    const r = await searchCity('오사카', f);
+    expect(r[0]).toEqual({ city: '오사카', lat: 34.69, lon: 135.5, label: '오사카 · 오사카부, 일본' });
   });
   it('결과가 없으면 빈 배열', async () => {
     const r = await searchCity('없는도시', okFetch({}));
